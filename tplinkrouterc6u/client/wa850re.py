@@ -10,7 +10,7 @@ from __future__ import annotations
 from logging import Logger
 
 from tplinkrouterc6u.client.re365 import TplinkRE365Router, _login_hash
-from tplinkrouterc6u.common.dataclass import Firmware
+from tplinkrouterc6u.common.dataclass import Firmware, Status
 from tplinkrouterc6u.common.exception import AuthorizeError, ClientException
 
 
@@ -104,6 +104,12 @@ class TplinkWA850RERouter(TplinkRE365Router):
             self._authorized = False
             self._session.cookies.clear()
             raise
+
+    def get_status(self) -> Status:
+        """Return the RE365 status without 5 GHz: this model only has a 2.4 GHz radio."""
+        status = super().get_status()
+        status.wifi_5g_enable = None
+        return status
 
     def get_firmware(self) -> Firmware:
         """Read firmware details; the model name comes from lang.json."""

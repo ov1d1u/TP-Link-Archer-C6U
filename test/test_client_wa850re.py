@@ -112,7 +112,7 @@ class TestWA850REClient(unittest.TestCase):
         self.assertEqual(status.devices[0].type, Connection.HOST_2G)
         self.assertEqual(status.lan_macaddr, "00-14-78-B1-09-45")
         self.assertIs(status.wifi_2g_enable, True)
-        self.assertIs(status.wifi_5g_enable, False)
+        self.assertIsNone(status.wifi_5g_enable)  # 2.4 GHz only
 
     def test_firmware_model_from_lang(self):
         firmware = self.router.get_firmware()

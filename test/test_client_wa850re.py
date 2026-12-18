@@ -55,6 +55,10 @@ class FakeDevice(BaseHTTPRequestHandler):
                                 "data": {"failureCount": 1, "attemptsAllowed": 9}})
         if not srv.logged_in:
             return self._reply({"success": False, "errorcode": "timeout"})
+        if self.path == "/data/led.control.json":
+            if form.get("operation") == "write" and not srv.ignore_led_writes:
+                srv.led.update({k: v for k, v in form.items() if k != "operation"})
+            return self._reply({"success": True, "data": srv.led})
         data = {
             "/data/status.json": {
                 "wireless_2g_enable": "on", "wireless_5g_enable": "off", "wirelessCount": 1,
@@ -77,6 +81,9 @@ class TestWA850REClient(unittest.TestCase):
         self.device.is_setup = True
         self.device.logged_in = False
         self.device.send_cookie = True
+        self.device.ignore_led_writes = False
+        self.device.led = {"night_mode": "on", "start_hour": "22", "start_min": "30",
+                           "end_hour": "7", "end_min": "0"}
         threading.Thread(target=self.device.serve_forever, args=(0.01,), daemon=True).start()
         self.host = f"http://127.0.0.1:{self.device.server_port}"
         self.router = TplinkWA850RERouter(self.host, PASSWORD, timeout=5)
@@ -142,6 +149,35 @@ class TestWA850REClient(unittest.TestCase):
         with self.assertRaises(Exception):
             self.router.logout()
         self.assertFalse(self.router._authorized)
+
+    def test_night_schedule_counts_as_led_on(self):
+        self.assertIs(self.router.led_status(), True)
+
+    def test_set_led_off_and_on(self):
+        self.router.set_led(False)
+        self.assertEqual(self.device.led, {
+            "night_mode": "on", "start_hour": "0", "start_min": "0",
+            "end_hour": "23", "end_min": "59"})
+        self.assertIs(self.router.led_status(), False)
+        self.router.set_led(True)
+        self.assertEqual(self.device.led["night_mode"], "off")
+        self.assertIs(self.router.led_status(), True)
+
+    def test_set_led_on_keeps_saved_times(self):
+        self.router.set_led(True)
+        self.assertEqual(self.device.led, {
+            "night_mode": "off", "start_hour": "22", "start_min": "30",
+            "end_hour": "7", "end_min": "0"})
+
+    def test_set_led_reports_ignored_write(self):
+        self.device.ignore_led_writes = True
+        with self.assertRaisesRegex(ClientException, "not applied"):
+            self.router.set_led(False)
+
+    def test_led_status_unexpected_answer(self):
+        self.device.led = {}
+        with self.assertRaisesRegex(ClientException, "unexpected LED settings"):
+            self.router.led_status()
 
     def test_unimplemented_operations(self):
         for operation in (self.router.reboot, self.router.get_ipv4_status,

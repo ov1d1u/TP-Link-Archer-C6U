@@ -22,6 +22,9 @@ class TplinkWA850RERouter(TplinkRE365Router):
     """
 
     _LABEL = "WA850RE"
+    # The web page rejects equal start and end times, so one minute stays uncovered.
+    _LED_OFF = {"night_mode": "on", "start_hour": "0", "start_min": "0",
+                "end_hour": "23", "end_min": "59"}
 
     def __init__(self, host: str, password: str, username: str = "admin",
                  logger: Logger | None = None, verify_ssl: bool = True,
@@ -111,6 +114,44 @@ class TplinkWA850RERouter(TplinkRE365Router):
         finally:
             self._authorized = False
             self._session.cookies.clear()
+
+    def led_status(self) -> bool:
+        """False only when Night Mode keeps the LEDs off all day.
+
+        The firmware has no plain LED switch, only a Night Mode schedule. A normal
+        night-time schedule still counts as "on".
+        """
+        self.authorize()
+        return not self._is_led_off(self._read_data("led.control.json"))
+
+    def set_led(self, enable: bool) -> None:
+        """Turn the LEDs on (Night Mode off) or off (Night Mode all day).
+
+        Turning them off replaces the Night Mode times saved on the device.
+        """
+        self.authorize()
+        if enable:
+            # Keep the saved times, as the web page does.
+            current = self._read_data("led.control.json")
+            settings = {key: current[key] for key in self._LED_OFF if key in current}
+            settings["night_mode"] = "off"
+        else:
+            settings = dict(self._LED_OFF)
+        self._post("led.control.json", {"operation": "write", **settings})
+
+        current = self._read_data("led.control.json")
+        applied = current.get("night_mode") == "off" if enable else self._is_led_off(current)
+        if not applied:
+            raise ClientException("WA850RE: the LED setting was not applied")
+
+    @classmethod
+    def _is_led_off(cls, data: dict) -> bool:
+        try:
+            return data["night_mode"] == "on" and all(
+                int(data[key]) == int(value)
+                for key, value in cls._LED_OFF.items() if key != "night_mode")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ClientException("WA850RE led.control.json: unexpected LED settings") from exc
 
     def get_ipv4_status(self):
         raise NotImplementedError("WA850RE IP status not implemented")
